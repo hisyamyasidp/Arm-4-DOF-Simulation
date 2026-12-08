@@ -1,0 +1,1454 @@
+<!DOCTYPE html>
+<html lang="id" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ESP32 5-DOF Robot Arm 3D Studio & IK Calibration</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Inter & JetBrains Mono -->
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+  <!-- Three.js r128 & OrbitControls -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+
+  <style>
+    body {
+      font-family: 'Inter', sans-serif;
+      background-color: #090d16;
+      color: #e2e8f0;
+      overflow-x: hidden;
+    }
+    .font-mono-tech {
+      font-family: 'JetBrains Mono', monospace;
+    }
+    /* Custom Scrollbar */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #0f172a;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #334155;
+      border-radius: 3px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #06b6d4;
+    }
+    /* Range Slider Styling */
+    input[type=range] {
+      -webkit-appearance: none;
+      background: transparent;
+    }
+    input[type=range]::-webkit-slider-runnable-track {
+      height: 6px;
+      border-radius: 4px;
+      background: #1e293b;
+      border: 1px solid #334155;
+    }
+    input[type=range]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      height: 16px;
+      width: 16px;
+      border-radius: 50%;
+      background: #06b6d4;
+      cursor: pointer;
+      margin-top: -6px;
+      box-shadow: 0 0 10px rgba(6, 182, 212, 0.7);
+      transition: transform 0.1s ease, background-color 0.15s ease;
+    }
+    input[type=range]::-webkit-slider-thumb:hover {
+      transform: scale(1.15);
+      background: #22d3ee;
+    }
+    .slider-amber::-webkit-slider-thumb {
+      background: #f59e0b !important;
+      box-shadow: 0 0 10px rgba(245, 158, 11, 0.7) !important;
+    }
+  </style>
+</head>
+<body class="h-screen w-screen flex flex-col lg:flex-row overflow-hidden select-none">
+
+  <!-- ================= LEFT/CENTER: 3D VIEWPORT (70%) ================= -->
+  <div class="relative w-full lg:w-[68%] h-[48vh] lg:h-full bg-[#070a12] flex-shrink-0 border-b lg:border-b-0 lg:border-r border-slate-800">
+    <!-- Canvas Container -->
+    <div id="canvas-container" class="w-full h-full cursor-move"></div>
+
+    <!-- Top-Left Overlay: Telemetry & Specs -->
+    <div class="absolute top-3 left-3 pointer-events-none flex flex-col gap-2 max-w-xs sm:max-w-md">
+      <div class="bg-slate-900/85 backdrop-blur-md border border-slate-700/80 rounded-xl p-3 shadow-xl">
+        <div class="flex items-center gap-2 mb-1.5">
+          <span class="w-2.5 h-2.5 rounded-full bg-cyan-400 animate-pulse"></span>
+          <h1 class="text-xs sm:text-sm font-bold tracking-wider uppercase text-cyan-400 font-mono-tech">ESP32 5-DOF ARM DIGITAL TWIN</h1>
+        </div>
+        <div class="grid grid-cols-2 gap-x-4 gap-y-1 text-[11px] font-mono-tech text-slate-300">
+          <div>Ujung X (Depan): <span id="hud-x" class="text-rose-400 font-bold">0.0</span> mm</div>
+          <div>Ujung Y (Kiri/Kanan): <span id="hud-y" class="text-emerald-400 font-bold">0.0</span> mm</div>
+          <div>Ujung Z (Tinggi): <span id="hud-z" class="text-sky-400 font-bold">0.0</span> mm</div>
+          <div>Pitch (Phi): <span id="hud-phi" class="text-amber-400 font-bold">0.0</span>°</div>
+        </div>
+        <div class="mt-2 pt-2 border-t border-slate-800 flex flex-wrap items-center gap-1.5 text-[10px] font-mono-tech">
+          <span class="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">S1(13): <b id="hud-s1" class="text-cyan-300">90°</b></span>
+          <span class="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">S2(14): <b id="hud-s2" class="text-cyan-300">90°</b></span>
+          <span class="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">S3(27): <b id="hud-s3" class="text-cyan-300">90°</b></span>
+          <span class="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">S4(26): <b id="hud-s4" class="text-cyan-300">90°</b></span>
+          <span class="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">S5(25): <b id="hud-s5" class="text-amber-300">90°</b></span>
+        </div>
+      </div>
+
+      <!-- Reachability Status Badge (Visible in IK mode) -->
+      <div id="ik-status-badge" class="hidden bg-emerald-950/90 border border-emerald-500/60 text-emerald-300 px-3 py-1.5 rounded-lg text-xs font-mono-tech font-semibold shadow-lg flex items-center gap-2">
+        <span id="ik-status-dot" class="w-2 h-2 rounded-full bg-emerald-400"></span>
+        <span id="ik-status-text">TARGET TERJANGKAU (OK)</span>
+      </div>
+    </div>
+
+    <!-- Bottom-Left Overlay: Camera POV Presets -->
+    <div class="absolute bottom-3 left-3 right-3 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
+      <div class="flex flex-wrap gap-1.5 pointer-events-auto bg-slate-900/85 backdrop-blur-md p-1.5 rounded-xl border border-slate-700/80">
+        <button onclick="setCameraPOV('user')" class="px-2.5 py-1.5 text-xs font-medium rounded-lg bg-cyan-600/20 text-cyan-300 border border-cyan-500/40 hover:bg-cyan-600/40 transition">
+          🎥 POV Meja Kamu
+        </button>
+        <button onclick="setCameraPOV('side')" class="px-2.5 py-1.5 text-xs font-medium rounded-lg bg-slate-800 text-slate-300 hover:bg-slate-700 transition">
+          📐 Samping (2D X-Z)
+        </button>
+        <button onclick="setCameraPOV('top')" class="px-2.5 py-1.5 text-xs font-medium rounded-lg bg-slate-800 text-slate-300 hover:bg-slate-700 transition">
+          ⬆️ Atas (X-Y)
+        </button>
+        <button onclick="setCameraPOV('iso')" class="px-2.5 py-1.5 text-xs font-medium rounded-lg bg-slate-800 text-slate-300 hover:bg-slate-700 transition">
+          🧊 Iso 3D
+        </button>
+      </div>
+
+      <!-- Axis Legend -->
+      <div class="hidden sm:flex items-center gap-3 bg-slate-900/85 backdrop-blur-md px-3 py-1.5 rounded-xl border border-slate-700/80 text-[11px] font-mono-tech">
+        <span class="flex items-center gap-1"><i class="w-2.5 h-2.5 rounded-sm bg-rose-500 inline-block"></i> +X: Maju</span>
+        <span class="flex items-center gap-1"><i class="w-2.5 h-2.5 rounded-sm bg-emerald-500 inline-block"></i> +Y: Kiri</span>
+        <span class="flex items-center gap-1"><i class="w-2.5 h-2.5 rounded-sm bg-sky-500 inline-block"></i> +Z: Atas</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= RIGHT: CONTROL & CALIBRATION PANEL (32%) ================= -->
+  <div class="w-full lg:w-[32%] h-[52vh] lg:h-full bg-slate-900 flex flex-col justify-between overflow-hidden">
+    
+    <!-- Top Bar: WebSerial Connection & Export Code -->
+    <div class="p-3 bg-slate-950 border-b border-slate-800 flex flex-col gap-2">
+      <div class="flex items-center justify-between gap-2">
+        <button id="btn-serial" onclick="toggleWebSerial()" class="flex-1 py-2 px-3 rounded-xl font-semibold text-xs flex items-center justify-center gap-2 bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white shadow-lg shadow-cyan-900/30 transition">
+          <span id="serial-dot" class="w-2 h-2 rounded-full bg-slate-200"></span>
+          <span id="serial-btn-text">🔌 Hubungkan ESP32 (USB Serial)</span>
+        </button>
+        <button onclick="openArduinoModal()" class="py-2 px-3 rounded-xl font-semibold text-xs bg-amber-500/20 text-amber-300 border border-amber-500/40 hover:bg-amber-500/30 transition whitespace-nowrap">
+          📄 Kode .INO
+        </button>
+      </div>
+
+      <!-- Mode Switcher Tabs -->
+      <div class="grid grid-cols-2 gap-1 bg-slate-900 p-1 rounded-xl border border-slate-800">
+        <button id="tab-fk" onclick="switchMode('FK')" class="py-1.5 text-xs font-bold rounded-lg bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 transition">
+          1. Kalibrasi & Manual (FK)
+        </button>
+        <button id="tab-ik" onclick="switchMode('IK')" class="py-1.5 text-xs font-bold rounded-lg text-slate-400 hover:text-slate-200 transition">
+          2. Koordinat XYZ (IK)
+        </button>
+      </div>
+    </div>
+
+    <!-- Scrollable Main Control Content -->
+    <div class="flex-1 overflow-y-auto p-3 space-y-4">
+
+      <!-- ================= TAB 1: FORWARD KINEMATICS & CALIBRATION ================= -->
+      <div id="panel-fk" class="space-y-4">
+        
+        <!-- Quick Pose Presets -->
+        <div class="bg-slate-950/70 border border-slate-800 rounded-xl p-3">
+          <div class="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-2 flex items-center justify-between">
+            <span>Pose Cepat (Tes Fisik)</span>
+            <span class="text-[10px] text-cyan-400 font-mono-tech">Klik untuk lihat pose</span>
+          </div>
+          <div class="grid grid-cols-2 gap-1.5">
+            <button onclick="applyPresetPose('tegak90')" class="p-2 text-xs font-medium rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-left transition">
+              ⬆️ <b>Tegak Lurus</b><br><span class="text-[10px] text-slate-400 font-mono-tech">Semua 90° (Atas)</span>
+            </button>
+            <button onclick="applyPresetPose('homing')" class="p-2 text-xs font-medium rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-left transition">
+              🏠 <b>Homing Kode Awal</b><br><span class="text-[10px] text-slate-400 font-mono-tech">90, 10, 0, 90, 90</span>
+            </button>
+            <button onclick="applyPresetPose('menjulur')" class="p-2 text-xs font-medium rounded-lg bg-cyan-950/60 hover:bg-cyan-900/60 text-cyan-200 border border-cyan-700/50 text-left transition">
+              ➡️ <b>Tidur Menjulur</b><br><span class="text-[10px] text-cyan-400 font-mono-tech">Rata Depan (IK)</span>
+            </button>
+            <button onclick="applyPresetPose('napak')" class="p-2 text-xs font-medium rounded-lg bg-amber-950/60 hover:bg-amber-900/60 text-amber-200 border border-amber-700/50 text-left transition">
+              ⬇️ <b>Napak Tanah</b><br><span class="text-[10px] text-amber-400 font-mono-tech">Sentuh Meja (Z=0)</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Guide Box -->
+        <div class="bg-blue-950/30 border border-blue-500/30 rounded-xl p-2.5 text-xs text-blue-200 leading-relaxed">
+          💡 <b>Cara Tuning Kalibrasi:</b> Geser slider servo di bawah. Jika arah putar di 3D kebalikan dari robot aslimu, klik tombol <b>CCW/CW</b>. Jika posisi tegak/lurusnya miring, sesuaikan angka <b>Sudut Lurus</b>.
+        </div>
+
+        <!-- Servo Sliders + Calibration Cards -->
+        <div id="servo-cards-container" class="space-y-2.5">
+          <!-- Populated dynamically by JS -->
+        </div>
+
+      </div>
+
+      <!-- ================= TAB 2: INVERSE KINEMATICS (XYZ) ================= -->
+      <div id="panel-ik" class="hidden space-y-4">
+        
+        <!-- IK Target Presets -->
+        <div class="bg-slate-950/70 border border-slate-800 rounded-xl p-3">
+          <div class="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-2">Target Koordinat Siap Pakai</div>
+          <div class="grid grid-cols-2 gap-1.5">
+            <button onclick="setIKTarget(250, 0, 100, 0, 0)" class="p-2 text-xs font-medium rounded-lg bg-cyan-950/60 hover:bg-cyan-900/70 border border-cyan-700/50 text-cyan-200 text-left">
+              📏 <b>Menjulur Lurus</b><br><span class="text-[10px] font-mono-tech text-cyan-400">X:250 Y:0 Z:100 Phi:0°</span>
+            </button>
+            <button onclick="setIKTarget(150, 0, 0, -90, 90)" class="p-2 text-xs font-medium rounded-lg bg-amber-950/60 hover:bg-amber-900/70 border border-amber-700/50 text-amber-200 text-left">
+              👇 <b>Napak Tanah (Ambil)</b><br><span class="text-[10px] font-mono-tech text-amber-400">X:150 Y:0 Z:0 Phi:-90°</span>
+            </button>
+            <button onclick="setIKTarget(110, 0, 190, -30, 90)" class="p-2 text-xs font-medium rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-left">
+              🦅 <b>Standby Siaga</b><br><span class="text-[10px] font-mono-tech text-slate-400">X:110 Y:0 Z:190 Phi:-30°</span>
+            </button>
+            <button onclick="setIKTarget(140, 100, 30, -60, 0)" class="p-2 text-xs font-medium rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-left">
+              ↖️ <b>Serong Kiri Bawah</b><br><span class="text-[10px] font-mono-tech text-slate-400">X:140 Y:100 Z:30</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- XYZ & Pitch Sliders -->
+        <div class="bg-slate-950 border border-slate-800 rounded-xl p-3 space-y-3">
+          <div class="flex items-center justify-between border-b border-slate-800 pb-2">
+            <span class="text-xs font-bold text-slate-200">Kontrol Titik Ujung Capit (XYZ)</span>
+            <label class="flex items-center gap-1.5 text-[11px] text-cyan-400 cursor-pointer">
+              <input type="checkbox" id="chk-elbow-up" onchange="solveAndApplyIK()" checked class="rounded bg-slate-800 border-slate-600 text-cyan-500">
+              <span>Siku Atas (Elbow-Up)</span>
+            </label>
+          </div>
+
+          <!-- X Slider -->
+          <div>
+            <div class="flex justify-between text-xs font-mono-tech mb-1">
+              <span class="text-rose-400 font-semibold">X (Maju Ke Depan)</span>
+              <span><input type="number" id="num-ik-x" value="180" min="20" max="283" step="1" onchange="syncIKFromNum()" class="w-16 bg-slate-900 border border-slate-700 rounded px-1.5 py-0.5 text-right text-rose-300"> mm</span>
+            </div>
+            <input type="range" id="sld-ik-x" min="20" max="280" step="1" value="180" oninput="syncIKFromSlider()" class="w-full">
+          </div>
+
+          <!-- Y Slider -->
+          <div>
+            <div class="flex justify-between text-xs font-mono-tech mb-1">
+              <span class="text-emerald-400 font-semibold">Y (Kiri + / Kanan -)</span>
+              <span><input type="number" id="num-ik-y" value="0" min="-220" max="220" step="1" onchange="syncIKFromNum()" class="w-16 bg-slate-900 border border-slate-700 rounded px-1.5 py-0.5 text-right text-emerald-300"> mm</span>
+            </div>
+            <input type="range" id="sld-ik-y" min="-220" max="220" step="1" value="0" oninput="syncIKFromSlider()" class="w-full">
+          </div>
+
+          <!-- Z Slider -->
+          <div>
+            <div class="flex justify-between text-xs font-mono-tech mb-1">
+              <span class="text-sky-400 font-semibold">Z (Tinggi dari Meja)</span>
+              <span><input type="number" id="num-ik-z" value="100" min="-20" max="280" step="1" onchange="syncIKFromNum()" class="w-16 bg-slate-900 border border-slate-700 rounded px-1.5 py-0.5 text-right text-sky-300"> mm</span>
+            </div>
+            <input type="range" id="sld-ik-z" min="-20" max="280" step="1" value="100" oninput="syncIKFromSlider()" class="w-full">
+          </div>
+
+          <!-- Pitch (Phi) Slider -->
+          <div>
+            <div class="flex justify-between text-xs font-mono-tech mb-1">
+              <span class="text-amber-400 font-semibold">Sudut Tukik Capit (Phi / Pitch)</span>
+              <span><input type="number" id="num-ik-phi" value="0" min="-90" max="90" step="1" onchange="syncIKFromNum()" class="w-16 bg-slate-900 border border-slate-700 rounded px-1.5 py-0.5 text-right text-amber-300"> °</span>
+            </div>
+            <input type="range" id="sld-ik-phi" min="-90" max="90" step="1" value="0" oninput="syncIKFromSlider()" class="w-full slider-amber">
+            <div class="flex justify-between text-[10px] text-slate-500 mt-0.5 font-mono-tech">
+              <span>-90° (Nukik Bawah)</span>
+              <span>0° (Rata Tanah)</span>
+              <span>+90° (Hadap Atas)</span>
+            </div>
+          </div>
+
+          <!-- Gripper (S5) & Dynamic L4 Length -->
+          <div class="pt-2 border-t border-slate-800">
+            <div class="flex justify-between items-center text-xs font-mono-tech mb-1.5">
+              <span class="text-amber-300 font-semibold">Capit S5 (Otomatis Ubah L4)</span>
+              <span id="lbl-ik-l4" class="px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 text-[11px]">L4 = 103 mm (Tutup)</span>
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <button onclick="setGripperInIK(0)" id="btn-grip-close" class="py-1.5 px-2 rounded-lg text-xs font-semibold bg-amber-600/30 border border-amber-500 text-amber-200 transition">
+                ✊ Tutup (0° → L4=103mm)
+              </button>
+              <button onclick="setGripperInIK(90)" id="btn-grip-open" class="py-1.5 px-2 rounded-lg text-xs font-semibold bg-slate-800 border border-slate-700 text-slate-300 transition">
+                🖐️ Buka (90° → L4=80mm)
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- IK Math vs Physical Breakdown Table -->
+        <div class="bg-slate-950 border border-slate-800 rounded-xl p-3">
+          <div class="text-xs font-bold text-slate-300 mb-2 flex items-center justify-between">
+            <span>Hasil Hitungan Rumus IK → Servo Fisik</span>
+            <span class="text-[10px] font-mono-tech text-slate-400">Real-time</span>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-[11px] font-mono-tech text-left">
+              <thead>
+                <tr class="text-slate-400 border-b border-slate-800">
+                  <th class="py-1">Sendi</th>
+                  <th class="py-1">Sudut Math</th>
+                  <th class="py-1">Rumus Mapping</th>
+                  <th class="py-1 text-right text-cyan-400">Servo Final</th>
+                </tr>
+              </thead>
+              <tbody id="ik-breakdown-tbody" class="divide-y divide-slate-800/60 text-slate-200">
+                <!-- Populated by JS -->
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+      </div>
+
+    </div>
+
+    <!-- Bottom Bar: Serial Monitor Log -->
+    <div class="p-2.5 bg-slate-950 border-t border-slate-800 text-[11px] font-mono-tech flex items-center justify-between gap-2">
+      <div class="truncate text-slate-400">
+        <span class="text-cyan-400 font-bold">TX:</span> <span id="serial-tx-log">&lt;90,90,90,90,90&gt;</span>
+      </div>
+      <div id="serial-status-pill" class="px-2 py-0.5 rounded bg-slate-800 text-slate-400 text-[10px] whitespace-nowrap">
+        Simulasi Saja
+      </div>
+    </div>
+
+  </div>
+
+  <!-- ================= MODAL: EXPORT ARDUINO (.INO) CODE ================= -->
+  <div id="arduino-modal" class="fixed inset-0 z-50 hidden bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-700 rounded-2xl max-w-3xl w-full max-h-[90vh] flex flex-col shadow-2xl overflow-hidden">
+      <!-- Modal Header -->
+      <div class="p-4 bg-slate-950 border-b border-slate-800 flex items-center justify-between">
+        <div>
+          <h2 class="text-sm sm:text-base font-bold text-cyan-400 font-mono-tech">Kode Arduino ESP32 Lengkap (Sudah Terkalibrasi!)</h2>
+          <p class="text-xs text-slate-400 mt-0.5">Mendukung kontrol langsung dari Web 3D ini (via Serial USB) sekaligus fungsi <code class="text-amber-300">hitungIK()</code> + <code class="text-amber-300">ServoEasingSine</code>.</p>
+        </div>
+        <button onclick="closeArduinoModal()" class="p-1.5 rounded-lg bg-slate-800 text-slate-400 hover:text-white">✕</button>
+      </div>
+
+      <!-- Code Area -->
+      <div class="p-4 flex-1 overflow-y-auto bg-[#070a12]">
+        <pre id="arduino-code-block" class="text-[11px] sm:text-xs font-mono-tech text-emerald-300 whitespace-pre-wrap select-all leading-relaxed"></pre>
+      </div>
+
+      <!-- Modal Footer -->
+      <div class="p-3 bg-slate-950 border-t border-slate-800 flex flex-wrap items-center justify-between gap-2">
+        <span id="copy-feedback" class="text-xs text-emerald-400 font-medium opacity-0 transition">✅ Kode berhasil disalin ke Clipboard!</span>
+        <div class="flex gap-2">
+          <button onclick="copyArduinoCode()" class="px-4 py-2 rounded-xl text-xs font-bold bg-cyan-500 hover:bg-cyan-400 text-slate-950 transition shadow-lg shadow-cyan-500/20">
+            📋 Copy Kode .INO
+          </button>
+          <button onclick="closeArduinoModal()" class="px-4 py-2 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-300">
+            Tutup
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= APPLICATION LOGIC ================= -->
+  <script>
+    /********************************************************************
+     * 1. STATE & PHYSICAL ROBOT PARAMETERS (Berdasarkan Ukuran User)
+     ********************************************************************/
+    const LINK_SPECS = {
+      L1: 100.0, // Base ke poros Shoulder (10 cm)
+      L2: 100.0, // Shoulder ke poros Elbow (10 cm)
+      L3: 80.0,  // Elbow ke poros Wrist (8 cm)
+      L4_CLOSED: 103.0, // Wrist ke ujung capit saat tutup (10.3 cm)
+      L4_OPEN: 80.0     // Wrist ke ujung capit saat buka (8.0 cm)
+    };
+
+    // State Sudut Servo Fisik Saat Ini (0 - 180 derajat)
+    const servoState = {
+      s1: 90, // Base (Pin 13)
+      s2: 90, // Shoulder (Pin 14)
+      s3: 90, // Elbow (Pin 27)
+      s4: 90, // Wrist (Pin 26)
+      s5: 0   // Gripper (Pin 25): 0 = Tutup, 90 = Buka
+    };
+
+    /*
+     * KALIBRASI FISIK KE DUNIA MATEMATIKA (KINEMATICS):
+     * Di sesuai penjelasan user:
+     * - Base (S1): 90° menghadap tengah depan, CCW (+1)
+     * - Shoulder (S2): 90° menghadap tegak lurus ke atas (math 90°), CCW (+1) -> berarti saat lurus rata depan (math 0°), servo di 0°.
+     * - Elbow (S3): CW (-1)! Dan saat 90° lengan menghadap atas/lurus dengan bahu (relatif math 0° = lurus sejajar link L2).
+     * - Wrist (S4): 90° menghadap atas/lurus sejajar link L3 (relatif math 0° = lurus sejajar link L3), CCW (+1).
+     */
+    const calibration = {
+      s1: { name: 'S1 - Base (Bawah)', pin: 13, dir: 1,  zeroRef: 90, desc: 'Sudut servo saat menghadap lurus ke depan (+X)' },
+      s2: { name: 'S2 - Shoulder (Bahu)', pin: 14, dir: 1,  zeroRef: 0,  desc: 'Sudut servo saat bahu tidur rata lantai (90° = Tegak Atas)' },
+      s3: { name: 'S3 - Elbow (Siku)', pin: 27, dir: -1, zeroRef: 90, desc: 'Sudut servo saat siku lurus sejajar bahu (CW)' },
+      s4: { name: 'S4 - Wrist (Pergelangan)', pin: 26, dir: 1,  zeroRef: 90, desc: 'Sudut servo saat capit lurus sejajar lengan siku' },
+      s5: { name: 'S5 - Capit (Gripper)', pin: 25, dir: 1,  zeroRef: 0,  desc: '0° = Capit Tutup (10.3cm), 90° = Capit Buka (8cm)' }
+    };
+
+    let activeMode = 'FK'; // 'FK' atau 'IK'
+    let ikTarget = { x: 180, y: 0, z: 100, phi: 0 };
+    let lastMathAngles = { s1: 0, s2: 90, s3: 0, s4: 0, reachable: true };
+
+    /********************************************************************
+     * 2. CONVERSION BETWEEN SERVO ANGLES & MATHEMATICAL ANGLES
+     ********************************************************************/
+    // Konversi dari Sudut Servo Fisik (0..180) -> Sudut Matematika Murni (derajat)
+    function servoToMathAngles(s1, s2, s3, s4) {
+      // math_s1: 0° = +X (Depan), +90° = +Y (Kiri)
+      const m1 = (s1 - calibration.s1.zeroRef) * calibration.s1.dir;
+      // math_s2: 0° = Horizontal maju, +90° = Tegak lurus ke atas (+Z)
+      const m2 = (s2 - calibration.s2.zeroRef) * calibration.s2.dir;
+      // math_s3: 0° = Lurus sejajar L2, negatif = menekuk ke bawah, positif = menekuk ke atas
+      const m3 = (s3 - calibration.s3.zeroRef) * calibration.s3.dir;
+      // math_s4: 0° = Lurus sejajar L3
+      const m4 = (s4 - calibration.s4.zeroRef) * calibration.s4.dir;
+      return { m1, m2, m3, m4 };
+    }
+
+    // Konversi dari Sudut Matematika Murni -> Sudut Servo Fisik (0..180)
+    function mathToServoAngles(m1, m2, m3, m4) {
+      const rawS1 = calibration.s1.zeroRef + (m1 * calibration.s1.dir);
+      const rawS2 = calibration.s2.zeroRef + (m2 * calibration.s2.dir);
+      const rawS3 = calibration.s3.zeroRef + (m3 * calibration.s3.dir);
+      const rawS4 = calibration.s4.zeroRef + (m4 * calibration.s4.dir);
+
+      const clamped = (
+        rawS1 < 0 || rawS1 > 180 ||
+        rawS2 < 0 || rawS2 > 180 ||
+        rawS3 < 0 || rawS3 > 180 ||
+        rawS4 < 0 || rawS4 > 180
+      );
+
+      return {
+        s1: Math.round(Math.max(0, Math.min(180, rawS1))),
+        s2: Math.round(Math.max(0, Math.min(180, rawS2))),
+        s3: Math.round(Math.max(0, Math.min(180, rawS3))),
+        s4: Math.round(Math.max(0, Math.min(180, rawS4))),
+        rawS1, rawS2, rawS3, rawS4,
+        clamped
+      };
+    }
+
+    // Hitung Panjang L4 dinamis berdasarkan bukaan capit S5 (0° = 103mm, 90° = 80mm)
+    function getCurrentL4() {
+      const ratio = Math.max(0, Math.min(90, servoState.s5)) / 90.0;
+      return LINK_SPECS.L4_CLOSED - ratio * (LINK_SPECS.L4_CLOSED - LINK_SPECS.L4_OPEN);
+    }
+
+    /********************************************************************
+     * 3. THREE.JS 3D SCENE & ROBOT ARM MODEL
+     ********************************************************************/
+    let scene, camera, renderer, controls;
+    let baseYawGroup, shoulderPivot, elbowPivot, wristPivot;
+    let gripperMeshGroup, leftFinger, rightFinger, tipMarker;
+    let targetGizmo;
+
+    function init3D() {
+      const container = document.getElementById('canvas-container');
+      const w = container.clientWidth;
+      const h = container.clientHeight;
+
+      scene = new THREE.Scene();
+      scene.background = new THREE.Color(0x070a12);
+      scene.fog = new THREE.FogExp2(0x070a12, 0.0012);
+
+      // Di Three.js kita gunakan Y-up sebagai tinggi visual,
+      // namun semua koordinat user (X=Depan, Y=Kiri, Z=Tinggi) dipetakan lewat fungsi helper:
+      // User (x, y, z) -> Three.js (x, z, -y)
+      camera = new THREE.PerspectiveCamera(45, w / h, 1, 2000);
+      renderer = new THREE.WebGLRenderer({ antialias: true });
+      renderer.setSize(w, h);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      renderer.shadowMap.enabled = true;
+      container.appendChild(renderer.domElement);
+
+      controls = new THREE.OrbitControls(camera, renderer.domElement);
+      controls.enableDamping = true;
+      controls.dampingFactor = 0.07;
+      controls.target.set(80, 90, 0);
+
+      // Lights
+      const ambientLight = new THREE.AmbientLight(0xffffff, 0.65);
+      scene.add(ambientLight);
+
+      const dirLight = new THREE.DirectionalLight(0xe2e8f0, 0.9);
+      dirLight.position.set(200, 400, 250);
+      dirLight.castShadow = true;
+      scene.add(dirLight);
+
+      const backLight = new THREE.DirectionalLight(0x06b6d4, 0.35);
+      backLight.position.set(-250, 180, -200);
+      scene.add(backLight);
+
+      // Floor Grid (1 unit = 1 mm)
+      const gridHelper = new THREE.GridHelper(600, 60, 0x1e293b, 0x0f172a);
+      scene.add(gridHelper);
+
+      const majorGrid = new THREE.GridHelper(600, 12, 0x334155, 0x1e293b);
+      majorGrid.position.y = 0.1;
+      scene.add(majorGrid);
+
+      // Custom Coordinate Axes (Matching Robot X=Forward, Y=Left, Z=Up)
+      createCoordinateAxes();
+
+      // Build the 3D Printed Robot Arm Hierarchy
+      buildRobotArmMesh();
+
+      // Target Coordinate Gizmo (Sphere + Wireframe Ring)
+      const gizmoGroup = new THREE.Group();
+      const sphereGeo = new THREE.SphereGeometry(7, 20, 20);
+      const sphereMat = new THREE.MeshBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.85 });
+      const sphereMesh = new THREE.Mesh(sphereGeo, sphereMat);
+      gizmoGroup.add(sphereMesh);
+
+      const ringGeo = new THREE.RingGeometry(10, 13, 24);
+      const ringMat = new THREE.MeshBasicMaterial({ color: 0xf59e0b, side: THREE.DoubleSide });
+      const ringMesh = new THREE.Mesh(ringGeo, ringMat);
+      ringMesh.rotation.x = Math.PI / 2;
+      gizmoGroup.add(ringMesh);
+
+      targetGizmo = gizmoGroup;
+      scene.add(targetGizmo);
+
+      // Set initial camera POV to match the user's desk photo (behind-left looking forward-right)
+      setCameraPOV('user');
+
+      window.addEventListener('resize', onWindowResize);
+      animate3D();
+    }
+
+    function createCoordinateAxes() {
+      const axesGroup = new THREE.Group();
+      axesGroup.position.set(0, 0.5, 0);
+
+      // +X (Red - Forward)
+      const arrowX = new THREE.ArrowHelper(new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 0, 0), 280, 0xf43f5e, 14, 8);
+      axesGroup.add(arrowX);
+
+      // +Y (Green - Left, which is -Z in Three.js)
+      const arrowY = new THREE.ArrowHelper(new THREE.Vector3(0, 0, -1), new THREE.Vector3(0, 0, 0), 200, 0x10b981, 14, 8);
+      axesGroup.add(arrowY);
+
+      // +Z (Blue - Up, which is +Y in Three.js)
+      const arrowZ = new THREE.ArrowHelper(new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, 0), 260, 0x0ea5e9, 14, 8);
+      axesGroup.add(arrowZ);
+
+      // Reachability Circle on Floor (Max reach ~283mm)
+      const reachGeo = new THREE.RingGeometry(281, 283, 64);
+      const reachMat = new THREE.MeshBasicMaterial({ color: 0x06b6d4, side: THREE.DoubleSide, transparent: true, opacity: 0.25 });
+      const reachRing = new THREE.Mesh(reachGeo, reachMat);
+      reachRing.rotation.x = Math.PI / 2;
+      axesGroup.add(reachRing);
+
+      scene.add(axesGroup);
+    }
+
+    function buildRobotArmMesh() {
+      // Materials matching the user's black 3D-printed arm + orange servo wires
+      const darkPlasticMat = new THREE.MeshStandardMaterial({ color: 0x1e2430, roughness: 0.45, metalness: 0.2 });
+      const blackServoMat = new THREE.MeshStandardMaterial({ color: 0x0f131a, roughness: 0.6, metalness: 0.1 });
+      const accentCyanMat = new THREE.MeshStandardMaterial({ color: 0x06b6d4, roughness: 0.3, metalness: 0.5 });
+      const wireOrangeMat = new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.4 });
+      const hornMetalMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.3, metalness: 0.8 });
+
+      // 1. Stationary Cylindrical Base Pedestal
+      const basePedestalGeo = new THREE.CylinderGeometry(48, 52, 55, 32);
+      const basePedestal = new THREE.Mesh(basePedestalGeo, darkPlasticMat);
+      basePedestal.position.y = 27.5;
+      scene.add(basePedestal);
+
+      // 2. Rotating Base Group (S1 Yaw around vertical axis)
+      baseYawGroup = new THREE.Group();
+      baseYawGroup.position.set(0, 0, 0);
+      scene.add(baseYawGroup);
+
+      // Rotating Turntable Disk + A-Frame Shoulder Mount up to L1 = 100mm
+      const diskGeo = new THREE.CylinderGeometry(46, 46, 8, 32);
+      const diskMesh = new THREE.Mesh(diskGeo, blackServoMat);
+      diskMesh.position.y = 59;
+      baseYawGroup.add(diskMesh);
+
+      // Forward direction pointer on base turntable
+      const ptrGeo = new THREE.ConeGeometry(6, 16, 4);
+      const ptrMesh = new THREE.Mesh(ptrGeo, accentCyanMat);
+      ptrMesh.rotation.z = -Math.PI / 2;
+      ptrMesh.position.set(48, 59, 0);
+      baseYawGroup.add(ptrMesh);
+
+      // Shoulder Bracket Towers reaching Y = 100mm (L1)
+      const bracketGeo = new THREE.BoxGeometry(28, 44, 6);
+      const leftBracket = new THREE.Mesh(bracketGeo, darkPlasticMat);
+      leftBracket.position.set(0, 82, -18);
+      const rightBracket = new THREE.Mesh(bracketGeo, darkPlasticMat);
+      rightBracket.position.set(0, 82, 18);
+      baseYawGroup.add(leftBracket, rightBracket);
+
+      // 3. Shoulder Pivot (S2) at height L1 = 100mm
+      shoulderPivot = new THREE.Group();
+      shoulderPivot.position.set(0, LINK_SPECS.L1, 0);
+      baseYawGroup.add(shoulderPivot);
+
+      // Shoulder Joint Drum / Servo Horn
+      const jointCylGeo = new THREE.CylinderGeometry(16, 16, 38, 24);
+      jointCylGeo.rotateX(Math.PI / 2);
+      const shoulderJointMesh = new THREE.Mesh(jointCylGeo, blackServoMat);
+      shoulderPivot.add(shoulderJointMesh);
+
+      const hornGeo = new THREE.CylinderGeometry(8, 8, 41, 16);
+      hornGeo.rotateX(Math.PI / 2);
+      shoulderPivot.add(new THREE.Mesh(hornGeo, hornMetalMat));
+
+      // Link 2 (Upper Arm: L2 = 100mm along local +X)
+      const l2Group = createTrussLink(LINK_SPECS.L2, 24, 26, darkPlasticMat, wireOrangeMat);
+      shoulderPivot.add(l2Group);
+
+      // 4. Elbow Pivot (S3) at end of L2 (100mm)
+      elbowPivot = new THREE.Group();
+      elbowPivot.position.set(LINK_SPECS.L2, 0, 0);
+      shoulderPivot.add(elbowPivot);
+
+      const elbowJointMesh = new THREE.Mesh(jointCylGeo.clone(), blackServoMat);
+      elbowPivot.add(elbowJointMesh);
+      elbowPivot.add(new THREE.Mesh(hornGeo.clone(), hornMetalMat));
+
+      // Link 3 (Forearm: L3 = 80mm along local +X)
+      const l3Group = createTrussLink(LINK_SPECS.L3, 20, 22, darkPlasticMat, wireOrangeMat);
+      elbowPivot.add(l3Group);
+
+      // 5. Wrist Pivot (S4) at end of L3 (80mm)
+      wristPivot = new THREE.Group();
+      wristPivot.position.set(LINK_SPECS.L3, 0, 0);
+      elbowPivot.add(wristPivot);
+
+      const wristCylGeo = new THREE.CylinderGeometry(14, 14, 30, 24);
+      wristCylGeo.rotateX(Math.PI / 2);
+      wristPivot.add(new THREE.Mesh(wristCylGeo, blackServoMat));
+      
+      // 6. Gripper Assembly (L4: dynamic 80mm to 103mm)
+      gripperMeshGroup = new THREE.Group();
+      wristPivot.add(gripperMeshGroup);
+
+      // Gripper Servo Body & Base Plate
+      const gripBodyGeo = new THREE.BoxGeometry(38, 18, 28);
+      const gripBody = new THREE.Mesh(gripBodyGeo, darkPlasticMat);
+      gripBody.position.set(22, 0, 0);
+      gripperMeshGroup.add(gripBody);
+
+      // Gripper Micro Servo (S5) on top
+      const s5ServoGeo = new THREE.BoxGeometry(22, 20, 12);
+      const s5Servo = new THREE.Mesh(s5ServoGeo, blackServoMat);
+      s5Servo.position.set(28, 12, 0);
+      gripperMeshGroup.add(s5Servo);
+
+      // Left & Right Parallel Jaws
+      const fingerGeo = new THREE.BoxGeometry(58, 8, 5);
+      leftFinger = new THREE.Mesh(fingerGeo, hornMetalMat);
+      rightFinger = new THREE.Mesh(fingerGeo, hornMetalMat);
+      leftFinger.position.set(68, 0, -6);
+      rightFinger.position.set(68, 0, 6);
+      gripperMeshGroup.add(leftFinger, rightFinger);
+
+      // Glowing Tip Point Marker (Exact L4 tip point)
+      const tipGeo = new THREE.SphereGeometry(4.5, 16, 16);
+      const tipMat = new THREE.MeshBasicMaterial({ color: 0xf43f5e });
+      tipMarker = new THREE.Mesh(tipGeo, tipMat);
+      tipMarker.position.set(LINK_SPECS.L4_CLOSED, 0, 0);
+      gripperMeshGroup.add(tipMarker);
+    }
+
+    // Helper to build a 3D-printed style hollow truss link with orange wire accent
+    function createTrussLink(length, height, width, mat, wireMat) {
+      const group = new THREE.Group();
+      const beamThick = 4.5;
+
+      // Top & Bottom rails
+      const railGeo = new THREE.BoxGeometry(length, beamThick, width);
+      const topRail = new THREE.Mesh(railGeo, mat);
+      topRail.position.set(length / 2, height / 2 - beamThick / 2, 0);
+      const botRail = new THREE.Mesh(railGeo, mat);
+      botRail.position.set(length / 2, -height / 2 + beamThick / 2, 0);
+      group.add(topRail, botRail);
+
+      // Diagonal truss struts (like in user's photo)
+      const steps = 3;
+      const stepLen = length / steps;
+      for (let i = 0; i < steps; i++) {
+        const strutGeo = new THREE.BoxGeometry(stepLen * 0.9, 3, width - 4);
+        const strut = new THREE.Mesh(strutGeo, mat);
+        strut.position.set((i + 0.5) * stepLen, 0, 0);
+        strut.rotation.z = (i % 2 === 0 ? 1 : -1) * 0.45;
+        group.add(strut);
+      }
+
+      // Orange/Red Servo Wire running along the link
+      const wireGeo = new THREE.CylinderGeometry(1.6, 1.6, length * 0.9, 8);
+      wireGeo.rotateZ(Math.PI / 2);
+      const wireMesh = new THREE.Mesh(wireGeo, wireMat);
+      wireMesh.position.set(length / 2, height / 2 + 1.5, width / 3);
+      group.add(wireMesh);
+
+      return group;
+    }
+
+    // Update 3D Robot Pose from Current `servoState`
+    function update3DRobotFromServos() {
+      const { m1, m2, m3, m4 } = servoToMathAngles(
+        servoState.s1,
+        servoState.s2,
+        servoState.s3,
+        servoState.s4
+      );
+
+      const rad1 = THREE.MathUtils.degToRad(m1);
+      const rad2 = THREE.MathUtils.degToRad(m2);
+      const rad3 = THREE.MathUtils.degToRad(m3);
+      const rad4 = THREE.MathUtils.degToRad(m4);
+
+      // Apply rotations in Three.js
+      baseYawGroup.rotation.y = rad1;
+      shoulderPivot.rotation.z = rad2;
+      elbowPivot.rotation.z = rad3;
+      wristPivot.rotation.z = rad4;
+
+      // Animate Gripper Jaws & L4 Tip Position (S5: 0° = Closed/103mm, 90° = Open/80mm)
+      const openRatio = Math.max(0, Math.min(90, servoState.s5)) / 90.0;
+      const currentL4 = getCurrentL4();
+
+      // Jaw spread (4mm closed to 26mm open) & slight retraction (from 103mm to 80mm)
+      const jawSpread = 4 + openRatio * 20;
+      const fingerCenterX = currentL4 - 28;
+      leftFinger.position.set(fingerCenterX, 0, -jawSpread);
+      rightFinger.position.set(fingerCenterX, 0, jawSpread);
+      tipMarker.position.set(currentL4, 0, 0);
+
+      // Forward Kinematics Calculation for HUD Telemetry
+      const totalPitchDeg = m2 + m3 + m4;
+      const r =
+        LINK_SPECS.L2 * Math.cos(rad2) +
+        LINK_SPECS.L3 * Math.cos(rad2 + rad3) +
+        currentL4 * Math.cos(rad2 + rad3 + rad4);
+
+      const fkX = r * Math.cos(rad1);
+      const fkY = r * Math.sin(rad1);
+      const fkZ =
+        LINK_SPECS.L1 +
+        LINK_SPECS.L2 * Math.sin(rad2) +
+        LINK_SPECS.L3 * Math.sin(rad2 + rad3) +
+        currentL4 * Math.sin(rad2 + rad3 + rad4);
+
+      // Update Top-Left HUD
+      document.getElementById('hud-x').textContent = fkX.toFixed(1);
+      document.getElementById('hud-y').textContent = fkY.toFixed(1);
+      document.getElementById('hud-z').textContent = fkZ.toFixed(1);
+      document.getElementById('hud-phi').textContent = totalPitchDeg.toFixed(1);
+
+      document.getElementById('hud-s1').textContent = `${servoState.s1}°`;
+      document.getElementById('hud-s2').textContent = `${servoState.s2}°`;
+      document.getElementById('hud-s3').textContent = `${servoState.s3}°`;
+      document.getElementById('hud-s4').textContent = `${servoState.s4}°`;
+      document.getElementById('hud-s5').textContent = `${servoState.s5}°`;
+
+      // Update Target Gizmo position in 3D space
+      if (activeMode === 'FK') {
+        // In FK mode, target gizmo follows the actual gripper tip
+        targetGizmo.position.set(fkX, fkZ, -fkY);
+      } else {
+        // In IK mode, target gizmo shows where the user wants the tip to go
+        targetGizmo.position.set(ikTarget.x, ikTarget.z, -ikTarget.y);
+      }
+
+      // Send live serial packet if connected
+      queueSerialPacket();
+    }
+
+    function setCameraPOV(preset) {
+      if (!camera || !controls) return;
+      if (preset === 'user') {
+        // Persis sudut pandang dari foto meja kerja user (serong belakang-kiri-atas melihat ke lengan)
+        camera.position.set(-190, 240, 260);
+        controls.target.set(70, 95, 0);
+      } else if (preset === 'side') {
+        // Tampak samping 2D (melihat bidang X-Z secara rata)
+        camera.position.set(110, 120, 420);
+        controls.target.set(110, 100, 0);
+      } else if (preset === 'top') {
+        camera.position.set(90, 480, 1);
+        controls.target.set(90, 0, 0);
+      } else if (preset === 'iso') {
+        camera.position.set(280, 260, 290);
+        controls.target.set(60, 90, 0);
+      }
+      controls.update();
+    }
+
+    function onWindowResize() {
+      const container = document.getElementById('canvas-container');
+      camera.aspect = container.clientWidth / container.clientHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(container.clientWidth, container.clientHeight);
+    }
+
+    function animate3D() {
+      requestAnimationFrame(animate3D);
+      controls.update();
+      renderer.render(scene, camera);
+    }
+
+    /********************************************************************
+     * 4. INVERSE KINEMATICS (IK) ENGINE
+     ********************************************************************/
+    function computeIK(x, y, z, phiDeg, elbowUp = true) {
+      const L1 = LINK_SPECS.L1;
+      const L2 = LINK_SPECS.L2;
+      const L3 = LINK_SPECS.L3;
+      const L4 = getCurrentL4();
+
+      const phi = (phiDeg * Math.PI) / 180.0;
+      const s1_rad = Math.atan2(y, x);
+
+      const r = Math.sqrt(x * x + y * y);
+      const r_c = r - L4 * Math.cos(phi);
+      const z_c = z - L1 - L4 * Math.sin(phi);
+
+      const d_sq = r_c * r_c + z_c * z_c;
+      let cos_s3 = (d_sq - L2 * L2 - L3 * L3) / (2.0 * L2 * L3);
+
+      let outOfReach = false;
+      if (cos_s3 > 1.0) {
+        cos_s3 = 1.0;
+        outOfReach = true;
+      } else if (cos_s3 < -1.0) {
+        cos_s3 = -1.0;
+        outOfReach = true;
+      }
+
+      // Pilih konfigurasi siku atas (negatif s3_rad) atau siku bawah (positif s3_rad)
+      const s3_rad = elbowUp ? -Math.acos(cos_s3) : Math.acos(cos_s3);
+      const s2_rad =
+        Math.atan2(z_c, r_c) -
+        Math.atan2(L3 * Math.sin(s3_rad), L2 + L3 * Math.cos(s3_rad));
+      const s4_rad = phi - (s2_rad + s3_rad);
+
+      const m1 = (s1_rad * 180.0) / Math.PI;
+      const m2 = (s2_rad * 180.0) / Math.PI;
+      const m3 = (s3_rad * 180.0) / Math.PI;
+      const m4 = (s4_rad * 180.0) / Math.PI;
+
+      const mapped = mathToServoAngles(m1, m2, m3, m4);
+
+      return {
+        m1, m2, m3, m4,
+        ...mapped,
+        reachable: !outOfReach && !mapped.clamped,
+        outOfReach
+      };
+    }
+
+    function solveAndApplyIK() {
+      const elbowUp = document.getElementById('chk-elbow-up').checked;
+      const res = computeIK(ikTarget.x, ikTarget.y, ikTarget.z, ikTarget.phi, elbowUp);
+      lastMathAngles = res;
+
+      servoState.s1 = res.s1;
+      servoState.s2 = res.s2;
+      servoState.s3 = res.s3;
+      servoState.s4 = res.s4;
+
+      // Update UI badge
+      const badge = document.getElementById('ik-status-badge');
+      const dot = document.getElementById('ik-status-dot');
+      const txt = document.getElementById('ik-status-text');
+
+      if (res.reachable) {
+        badge.className = 'bg-emerald-950/90 border border-emerald-500/60 text-emerald-300 px-3 py-1.5 rounded-lg text-xs font-mono-tech font-semibold shadow-lg flex items-center gap-2';
+        dot.className = 'w-2 h-2 rounded-full bg-emerald-400';
+        txt.textContent = 'TARGET TERJANGKAU (100% VALID)';
+      } else if (res.outOfReach) {
+        badge.className = 'bg-rose-950/90 border border-rose-500/60 text-rose-300 px-3 py-1.5 rounded-lg text-xs font-mono-tech font-semibold shadow-lg flex items-center gap-2';
+        dot.className = 'w-2 h-2 rounded-full bg-rose-400 animate-ping';
+        txt.textContent = 'KEJAUHAN! (Ditarik ke batas maksimal lengan)';
+      } else {
+        badge.className = 'bg-amber-950/90 border border-amber-500/60 text-amber-300 px-3 py-1.5 rounded-lg text-xs font-mono-tech font-semibold shadow-lg flex items-center gap-2';
+        dot.className = 'w-2 h-2 rounded-full bg-amber-400';
+        txt.textContent = 'MENTOK SUDUT SERVO 0°-180° (CLAMPED)';
+      }
+
+      renderIKBreakdownTable(res);
+      syncFKSlidersFromState();
+      update3DRobotFromServos();
+    }
+
+    function renderIKBreakdownTable(res) {
+      const tbody = document.getElementById('ik-breakdown-tbody');
+      const rows = [
+        { key: 'S1 (Base)', m: res.m1, c: calibration.s1, raw: res.rawS1, final: res.s1 },
+        { key: 'S2 (Shoulder)', m: res.m2, c: calibration.s2, raw: res.rawS2, final: res.s2 },
+        { key: 'S3 (Elbow)', m: res.m3, c: calibration.s3, raw: res.rawS3, final: res.s3 },
+        { key: 'S4 (Wrist)', m: res.m4, c: calibration.s4, raw: res.rawS4, final: res.s4 }
+      ];
+
+      tbody.innerHTML = rows.map(r => {
+        const signStr = r.c.dir === 1 ? '+' : '-';
+        const isClamped = Math.round(r.raw) !== r.final;
+        return `
+          <tr>
+            <td class="py-1.5 font-semibold text-slate-300">${r.key}</td>
+            <td class="py-1.5 text-amber-300">${r.m.toFixed(1)}°</td>
+            <td class="py-1.5 text-slate-400">${r.c.zeroRef} ${signStr} (${r.m.toFixed(0)}°)</td>
+            <td class="py-1.5 text-right font-bold ${isClamped ? 'text-rose-400' : 'text-cyan-300'}">
+              ${r.final}° ${isClamped ? '<span class="text-[9px] text-rose-400">(Mentok)</span>' : ''}
+            </td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    /********************************************************************
+     * 5. UI CONTROLS, TABS, AND CALIBRATION CARDS
+     ********************************************************************/
+    function buildServoCardsUI() {
+      const container = document.getElementById('servo-cards-container');
+      const keys = ['s1', 's2', 's3', 's4', 's5'];
+
+      container.innerHTML = keys.map(k => {
+        const cal = calibration[k];
+        const val = servoState[k];
+        const isGripper = k === 's5';
+
+        return `
+          <div class="bg-slate-950 border border-slate-800 rounded-xl p-3 space-y-2">
+            <div class="flex items-center justify-between">
+              <div>
+                <span class="text-xs font-bold text-slate-100">${cal.name}</span>
+                <span class="ml-1.5 px-1.5 py-0.5 text-[10px] font-mono-tech rounded bg-slate-800 text-cyan-400">Pin ${cal.pin}</span>
+              </div>
+              <div class="flex items-center gap-1.5 font-mono-tech">
+                <input type="number" id="num-${k}" min="0" max="180" value="${val}"
+                  onchange="onServoManualInput('${k}', this.value)"
+                  class="w-14 bg-slate-900 border border-slate-700 rounded px-1.5 py-0.5 text-xs text-right text-cyan-300 font-bold">
+                <span class="text-xs text-slate-400">°</span>
+              </div>
+            </div>
+
+            <!-- Range Slider -->
+            <input type="range" id="sld-${k}" min="0" max="180" step="1" value="${val}"
+              oninput="onServoManualInput('${k}', this.value)"
+              class="w-full ${isGripper ? 'slider-amber' : ''}">
+
+            <div class="flex justify-between text-[10px] font-mono-tech text-slate-500">
+              <button onclick="onServoManualInput('${k}', 0)" class="hover:text-cyan-400">0°</button>
+              <button onclick="onServoManualInput('${k}', 45)" class="hover:text-cyan-400">45°</button>
+              <button onclick="onServoManualInput('${k}', 90)" class="hover:text-cyan-400 font-bold text-slate-400">90°</button>
+              <button onclick="onServoManualInput('${k}', 135)" class="hover:text-cyan-400">135°</button>
+              <button onclick="onServoManualInput('${k}', 180)" class="hover:text-cyan-400">180°</button>
+            </div>
+
+            ${!isGripper ? `
+              <!-- Calibration Row (CW/CCW & Zero Offset) -->
+              <div class="pt-2 border-t border-slate-800/80 flex items-center justify-between gap-2 text-[11px]">
+                <div class="flex items-center gap-1.5">
+                  <span class="text-slate-400">Arah:</span>
+                  <button id="btn-dir-${k}" onclick="toggleServoDir('${k}')"
+                    class="px-2 py-0.5 rounded font-mono-tech font-bold text-[10px] border transition ${
+                      cal.dir === 1
+                        ? 'bg-emerald-950/60 border-emerald-500/50 text-emerald-300'
+                        : 'bg-amber-950/60 border-amber-500/50 text-amber-300'
+                    }">
+                    ${cal.dir === 1 ? '↺ CCW (+)' : '↻ CW (-)'}
+                  </button>
+                </div>
+                <div class="flex items-center gap-1.5">
+                  <span class="text-slate-400" title="${cal.desc}">Sudut Lurus (0° Math):</span>
+                  <input type="number" id="cal-zero-${k}" value="${cal.zeroRef}" min="-90" max="270" step="5"
+                    onchange="updateZeroRef('${k}', this.value)"
+                    class="w-14 bg-slate-900 border border-slate-700 rounded px-1 py-0.5 text-right font-mono-tech text-amber-300 text-[11px]">
+                  <span class="text-slate-500">°</span>
+                </div>
+              </div>
+            ` : `
+              <div class="pt-1 text-[10px] text-slate-400 font-mono-tech flex justify-between">
+                <span>0° = Capit Tutup (L4: 103mm)</span>
+                <span>90° = Capit Buka (L4: 80mm)</span>
+              </div>
+            `}
+          </div>
+        `;
+      }).join('');
+    }
+
+    function onServoManualInput(key, value) {
+      const v = Math.max(0, Math.min(180, parseInt(value) || 0));
+      servoState[key] = v;
+      document.getElementById(`sld-${key}`).value = v;
+      document.getElementById(`num-${key}`).value = v;
+      update3DRobotFromServos();
+    }
+
+    function syncFKSlidersFromState() {
+      ['s1', 's2', 's3', 's4', 's5'].forEach(k => {
+        const sld = document.getElementById(`sld-${k}`);
+        const num = document.getElementById(`num-${k}`);
+        if (sld) sld.value = servoState[k];
+        if (num) num.value = servoState[k];
+      });
+    }
+
+    function toggleServoDir(key) {
+      calibration[key].dir *= -1;
+      const btn = document.getElementById(`btn-dir-${key}`);
+      const d = calibration[key].dir;
+      btn.textContent = d === 1 ? '↺ CCW (+)' : '↻ CW (-)';
+      btn.className = `px-2 py-0.5 rounded font-mono-tech font-bold text-[10px] border transition ${
+        d === 1
+          ? 'bg-emerald-950/60 border-emerald-500/50 text-emerald-300'
+          : 'bg-amber-950/60 border-amber-500/50 text-amber-300'
+      }`;
+      if (activeMode === 'IK') solveAndApplyIK();
+      else update3DRobotFromServos();
+    }
+
+    function updateZeroRef(key, val) {
+      calibration[key].zeroRef = parseFloat(val) || 0;
+      if (activeMode === 'IK') solveAndApplyIK();
+      else update3DRobotFromServos();
+    }
+
+    function switchMode(mode) {
+      activeMode = mode;
+      const tabFK = document.getElementById('tab-fk');
+      const tabIK = document.getElementById('tab-ik');
+      const panelFK = document.getElementById('panel-fk');
+      const panelIK = document.getElementById('panel-ik');
+      const badge = document.getElementById('ik-status-badge');
+
+      if (mode === 'FK') {
+        tabFK.className = 'py-1.5 text-xs font-bold rounded-lg bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 transition';
+        tabIK.className = 'py-1.5 text-xs font-bold rounded-lg text-slate-400 hover:text-slate-200 transition';
+        panelFK.classList.remove('hidden');
+        panelIK.classList.add('hidden');
+        badge.classList.add('hidden');
+        update3DRobotFromServos();
+      } else {
+        tabIK.className = 'py-1.5 text-xs font-bold rounded-lg bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 transition';
+        tabFK.className = 'py-1.5 text-xs font-bold rounded-lg text-slate-400 hover:text-slate-200 transition';
+        panelIK.classList.remove('hidden');
+        panelFK.classList.add('hidden');
+        badge.classList.remove('hidden');
+        solveAndApplyIK();
+      }
+    }
+
+    function applyPresetPose(poseName) {
+      if (poseName === 'tegak90') {
+        servoState.s1 = 90;
+        servoState.s2 = 90;
+        servoState.s3 = 90;
+        servoState.s4 = 90;
+        servoState.s5 = 90;
+        syncFKSlidersFromState();
+        update3DRobotFromServos();
+      } else if (poseName === 'homing') {
+        servoState.s1 = 90;
+        servoState.s2 = 10;
+        servoState.s3 = 0;
+        servoState.s4 = 90;
+        servoState.s5 = 90;
+        syncFKSlidersFromState();
+        update3DRobotFromServos();
+      } else if (poseName === 'menjulur') {
+        setIKTarget(250, 0, 100, 0, 0);
+        syncFKSlidersFromState();
+      } else if (poseName === 'napak') {
+        setIKTarget(150, 0, 0, -90, 90);
+        syncFKSlidersFromState();
+      }
+    }
+
+    function setIKTarget(x, y, z, phi, s5Gripper) {
+      ikTarget = { x, y, z, phi };
+      if (typeof s5Gripper === 'number') {
+        setGripperInIK(s5Gripper, false);
+      }
+      document.getElementById('sld-ik-x').value = x;
+      document.getElementById('num-ik-x').value = x;
+      document.getElementById('sld-ik-y').value = y;
+      document.getElementById('num-ik-y').value = y;
+      document.getElementById('sld-ik-z').value = z;
+      document.getElementById('num-ik-z').value = z;
+      document.getElementById('sld-ik-phi').value = phi;
+      document.getElementById('num-ik-phi').value = phi;
+
+      solveAndApplyIK();
+    }
+
+    function syncIKFromSlider() {
+      ikTarget.x = parseFloat(document.getElementById('sld-ik-x').value);
+      ikTarget.y = parseFloat(document.getElementById('sld-ik-y').value);
+      ikTarget.z = parseFloat(document.getElementById('sld-ik-z').value);
+      ikTarget.phi = parseFloat(document.getElementById('sld-ik-phi').value);
+
+      document.getElementById('num-ik-x').value = ikTarget.x;
+      document.getElementById('num-ik-y').value = ikTarget.y;
+      document.getElementById('num-ik-z').value = ikTarget.z;
+      document.getElementById('num-ik-phi').value = ikTarget.phi;
+
+      solveAndApplyIK();
+    }
+
+    function syncIKFromNum() {
+      ikTarget.x = parseFloat(document.getElementById('num-ik-x').value) || 0;
+      ikTarget.y = parseFloat(document.getElementById('num-ik-y').value) || 0;
+      ikTarget.z = parseFloat(document.getElementById('num-ik-z').value) || 0;
+      ikTarget.phi = parseFloat(document.getElementById('num-ik-phi').value) || 0;
+
+      document.getElementById('sld-ik-x').value = ikTarget.x;
+      document.getElementById('sld-ik-y').value = ikTarget.y;
+      document.getElementById('sld-ik-z').value = ikTarget.z;
+      document.getElementById('sld-ik-phi').value = ikTarget.phi;
+
+      solveAndApplyIK();
+    }
+
+    function setGripperInIK(angle, recalculate = true) {
+      servoState.s5 = angle;
+      const btnClose = document.getElementById('btn-grip-close');
+      const btnOpen = document.getElementById('btn-grip-open');
+      const lblL4 = document.getElementById('lbl-ik-l4');
+
+      if (angle === 0) {
+        btnClose.className = 'py-1.5 px-2 rounded-lg text-xs font-semibold bg-amber-600/30 border border-amber-500 text-amber-200 transition';
+        btnOpen.className = 'py-1.5 px-2 rounded-lg text-xs font-semibold bg-slate-800 border border-slate-700 text-slate-300 transition';
+        lblL4.textContent = 'L4 = 103 mm (Tutup)';
+      } else {
+        btnOpen.className = 'py-1.5 px-2 rounded-lg text-xs font-semibold bg-amber-600/30 border border-amber-500 text-amber-200 transition';
+        btnClose.className = 'py-1.5 px-2 rounded-lg text-xs font-semibold bg-slate-800 border border-slate-700 text-slate-300 transition';
+        lblL4.textContent = 'L4 = 80 mm (Buka)';
+      }
+
+      if (recalculate) solveAndApplyIK();
+    }
+
+    /********************************************************************
+     * 6. WEB SERIAL API (REAL-TIME SYNC TO ESP32)
+     ********************************************************************/
+    let serialPort = null;
+    let serialWriter = null;
+    let lastSerialSendTime = 0;
+    let pendingSerialTimeout = null;
+
+    async function toggleWebSerial() {
+      if (serialPort) {
+        // Disconnect
+        try {
+          if (serialWriter) {
+            serialWriter.releaseLock();
+            serialWriter = null;
+          }
+          await serialPort.close();
+        } catch (e) {}
+        serialPort = null;
+        updateSerialStatusUI(false);
+        return;
+      }
+
+      if (!('serial' in navigator)) {
+        document.getElementById('serial-status-pill').textContent = 'Gunakan Chrome/Edge Desktop!';
+        document.getElementById('serial-status-pill').className = 'px-2 py-0.5 rounded bg-rose-900/60 text-rose-300 text-[10px]';
+        return;
+      }
+
+      try {
+        serialPort = await navigator.serial.requestPort();
+        await serialPort.open({ baudRate: 115200 });
+        const encoder = new TextEncoderStream();
+        encoder.readable.pipeTo(serialPort.writable);
+        serialWriter = encoder.writable.getWriter();
+        updateSerialStatusUI(true);
+        queueSerialPacket(true);
+      } catch (err) {
+        serialPort = null;
+        updateSerialStatusUI(false);
+      }
+    }
+
+    function updateSerialStatusUI(connected) {
+      const dot = document.getElementById('serial-dot');
+      const txt = document.getElementById('serial-btn-text');
+      const pill = document.getElementById('serial-status-pill');
+
+      if (connected) {
+        dot.className = 'w-2.5 h-2.5 rounded-full bg-emerald-400 animate-ping';
+        txt.textContent = '🟢 Terhubung ke ESP32 (Klik Putus)';
+        pill.textContent = 'LIVE USB 115200';
+        pill.className = 'px-2 py-0.5 rounded bg-emerald-950 border border-emerald-500/50 text-emerald-300 text-[10px] font-bold';
+      } else {
+        dot.className = 'w-2 h-2 rounded-full bg-slate-200';
+        txt.textContent = '🔌 Hubungkan ESP32 (USB Serial)';
+        pill.textContent = 'Simulasi Saja';
+        pill.className = 'px-2 py-0.5 rounded bg-slate-800 text-slate-400 text-[10px]';
+      }
+    }
+
+    function queueSerialPacket(forceImmediate = false) {
+      const packet = `<${servoState.s1},${servoState.s2},${servoState.s3},${servoState.s4},${servoState.s5}>`;
+      document.getElementById('serial-tx-log').textContent = packet;
+
+      if (!serialWriter) return;
+
+      const now = performance.now();
+      if (forceImmediate || now - lastSerialSendTime >= 45) {
+        lastSerialSendTime = now;
+        serialWriter.write(packet + '\n').catch(() => {});
+      } else {
+        clearTimeout(pendingSerialTimeout);
+        pendingSerialTimeout = setTimeout(() => {
+          lastSerialSendTime = performance.now();
+          if (serialWriter) serialWriter.write(packet + '\n').catch(() => {});
+        }, 50);
+      }
+    }
+
+    /********************************************************************
+     * 7. DYNAMIC ARDUINO (.INO) CODE GENERATOR
+     ********************************************************************/
+    function generateCalibratedArduinoCode() {
+      const c1 = calibration.s1;
+      const c2 = calibration.s2;
+      const c3 = calibration.s3;
+      const c4 = calibration.s4;
+
+      const fmtMap = (cal, mathVar) => {
+        const op = cal.dir === 1 ? '+' : '-';
+        return `${cal.zeroRef.toFixed(1)} ${op} ${mathVar}`;
+      };
+
+      return `// =========================================================================
+// KODE ESP32 5-DOF ROBOT ARM + INVERSE KINEMATICS + LIVE WEB SERIAL 3D
+// Dihasilkan otomatis dari 3D Robot Arm Studio sesuai Kalibrasi Fisikmu!
+// =========================================================================
+
+#include <ESP32Servo.h>
+#include <math.h>
+#include "ServoEasingSine.h"
+
+Servo servoKe1, servoKe2, servoKe3, servoKe4, servoKe5;
+
+// Pin Servo (Base, Shoulder, Elbow, Wrist, Gripper)
+const int pinServo1 = 13;
+const int pinServo2 = 14;
+const int pinServo3 = 27;
+const int pinServo4 = 26;
+const int pinServo5 = 25;
+
+// --- 1. PARAMETER FISIK LENGAN (Satuan mm) ---
+const float L1 = 100.0; // Tinggi Base ke poros Shoulder (10 cm)
+const float L2 = 100.0; // Panjang Shoulder ke Elbow (10 cm)
+const float L3 = 80.0;  // Panjang Elbow ke Wrist (8 cm)
+float L4 = 103.0;       // Wrist ke ujung Capit (Tutup = 103mm, Buka = 80mm)
+
+// --- 2. POSISI HOMING AWAL (Tegak Aman 90 Derajat) ---
+float posS1 = ${servoState.s1}.0;
+float posS2 = ${servoState.s2}.0;
+float posS3 = ${servoState.s3}.0;
+float posS4 = ${servoState.s4}.0;
+float posS5 = ${servoState.s5}.0;
+
+ServoEasingSine easeS1(posS1);
+ServoEasingSine easeS2(posS2);
+ServoEasingSine easeS3(posS3);
+ServoEasingSine easeS4(posS4);
+ServoEasingSine easeS5(posS5);
+
+float targetIK_S1, targetIK_S2, targetIK_S3, targetIK_S4;
+bool modeLiveWebSerial = false; // Otomatis aktif kalau kamu konek dari Web 3D!
+
+// --- 3. FUNGSI INVERSE KINEMATICS (SUDAH TERKALIBRASI CW/CCW & OFFSET) ---
+bool hitungIK(float x, float y, float z, float phi_deg) {
+  float phi = phi_deg * PI / 180.0;
+  float s1_rad = atan2(y, x);
+
+  float r = sqrt(x * x + y * y);
+  float r_c = r - (L4 * cos(phi));
+  float z_c = z - L1 - (L4 * sin(phi));
+
+  float d_sq = (r_c * r_c) + (z_c * z_c);
+  float cos_s3 = (d_sq - (L2 * L2) - (L3 * L3)) / (2.0 * L2 * L3);
+
+  // Pengaman batas desimal
+  if (cos_s3 > 1.0) cos_s3 = 1.0;
+  if (cos_s3 < -1.0) cos_s3 = -1.0;
+
+  // Konfigurasi Siku Atas (Elbow-Up)
+  float s3_rad = -acos(cos_s3);
+  float s2_rad = atan2(z_c, r_c) - atan2(L3 * sin(s3_rad), L2 + L3 * cos(s3_rad));
+
+  // PENTING: Di fisika nyata, sudut Wrist adalah selisih Pitch terhadap (S2 + S3)
+  float s4_rad = phi - (s2_rad + s3_rad);
+
+  // Sudut Matematika Murni (Derajat)
+  float math_s1 = s1_rad * 180.0 / PI;
+  float math_s2 = s2_rad * 180.0 / PI;
+  float math_s3 = s3_rad * 180.0 / PI;
+  float math_s4 = s4_rad * 180.0 / PI;
+
+  // --- MAPPING KE ARAH SERVO FISIKMU (Hasil Kalibrasi 3D Studio) ---
+  targetIK_S1 = constrain(${fmtMap(c1, 'math_s1')}, 0.0, 180.0);
+  targetIK_S2 = constrain(${fmtMap(c2, 'math_s2')}, 0.0, 180.0);
+  targetIK_S3 = constrain(${fmtMap(c3, 'math_s3')}, 0.0, 180.0);
+  targetIK_S4 = constrain(${fmtMap(c4, 'math_s4')}, 0.0, 180.0);
+
+  return true;
+}
+
+// --- 4. BACA DATA REAL-TIME DARI WEB 3D STUDIO (<S1,S2,S3,S4,S5>) ---
+void bacaWebSerial3D() {
+  if (Serial.available() > 0) {
+    String data = Serial.readStringUntil('\\n');
+    int startIdx = data.indexOf('<');
+    int endIdx = data.indexOf('>');
+    if (startIdx != -1 && endIdx != -1 && endIdx > startIdx) {
+      modeLiveWebSerial = true; // Matikan demo otomatis saat dikontrol dari Web 3D
+      String isi = data.substring(startIdx + 1, endIdx);
+      
+      int k1 = isi.indexOf(',');
+      int k2 = isi.indexOf(',', k1 + 1);
+      int k3 = isi.indexOf(',', k2 + 1);
+      int k4 = isi.indexOf(',', k3 + 1);
+
+      if (k1 > 0 && k2 > 0 && k3 > 0 && k4 > 0) {
+        float inS1 = isi.substring(0, k1).toFloat();
+        float inS2 = isi.substring(k1 + 1, k2).toFloat();
+        float inS3 = isi.substring(k2 + 1, k3).toFloat();
+        float inS4 = isi.substring(k3 + 1, k4).toFloat();
+        float inS5 = isi.substring(k4 + 1).toFloat();
+
+        easeS1.setTarget(inS1, 80);
+        easeS2.setTarget(inS2, 80);
+        easeS3.setTarget(inS3, 80);
+        easeS4.setTarget(inS4, 80);
+        easeS5.setTarget(inS5, 80);
+      }
+    }
+  }
+}
+
+unsigned long timerGerak = 0;
+int stepGerak = 0;
+
+void setup() {
+  Serial.begin(115200);
+
+  ESP32PWM::allocateTimer(0);
+  ESP32PWM::allocateTimer(1);
+  ESP32PWM::allocateTimer(2);
+  ESP32PWM::allocateTimer(3);
+
+  servoKe1.setPeriodHertz(50);
+  servoKe2.setPeriodHertz(50);
+  servoKe3.setPeriodHertz(50);
+  servoKe4.setPeriodHertz(50);
+  servoKe5.setPeriodHertz(50);
+
+  servoKe1.attach(pinServo1, 500, 2400);
+  servoKe2.attach(pinServo2, 500, 2400);
+  servoKe3.attach(pinServo3, 500, 2400);
+  servoKe4.attach(pinServo4, 500, 2400);
+  servoKe5.attach(pinServo5, 500, 2400);
+
+  // Eksekusi Homing Fisik di Awal
+  servoKe1.write(posS1);
+  servoKe2.write(posS2);
+  servoKe3.write(posS3);
+  servoKe4.write(posS4);
+  servoKe5.write(posS5);
+
+  delay(2000);
+  Serial.println("Robot Siap! Hubungkan ke 3D Web Studio atau tunggu gerakan IK...");
+}
+
+void loop() {
+  // Cek apakah ada perintah langsung dari slider 3D Web Studio
+  bacaWebSerial3D();
+
+  // Jika TIDAK sedang dikontrol live dari Web, jalankan demo 2 gerakan IK ini:
+  if (!modeLiveWebSerial && (millis() - timerGerak > 4500)) {
+    timerGerak = millis();
+    stepGerak = !stepGerak;
+
+    if (stepGerak == 1) {
+      // POSISI 1: TIDUR MENJULUR LURUS (Capit Tutup -> L4 = 103mm)
+      L4 = 103.0;
+      if (hitungIK(250.0, 0.0, 100.0, 0.0)) {
+        easeS1.setTarget(targetIK_S1, 1500);
+        easeS2.setTarget(targetIK_S2, 1500);
+        easeS3.setTarget(targetIK_S3, 1500);
+        easeS4.setTarget(targetIK_S4, 1500);
+        easeS5.setTarget(0.0, 1500); // Capit Tutup
+      }
+    } else {
+      // POSISI 2: NAPAK TANAH / MEJA (Capit Buka -> L4 = 80mm)
+      L4 = 80.0;
+      if (hitungIK(150.0, 0.0, 0.0, -90.0)) {
+        easeS1.setTarget(targetIK_S1, 1500);
+        easeS2.setTarget(targetIK_S2, 1500);
+        easeS3.setTarget(targetIK_S3, 1500);
+        easeS4.setTarget(targetIK_S4, 1500);
+        easeS5.setTarget(90.0, 1500); // Capit Buka
+      }
+    }
+  }
+
+  // Update pergerakan mulus (Easing)
+  if (easeS1.update()) servoKe1.writeMicroseconds(easeS1.getMicroseconds());
+  if (easeS2.update()) servoKe2.writeMicroseconds(easeS2.getMicroseconds());
+  if (easeS3.update()) servoKe3.writeMicroseconds(easeS3.getMicroseconds());
+  if (easeS4.update()) servoKe4.writeMicroseconds(easeS4.getMicroseconds());
+  if (easeS5.update()) servoKe5.writeMicroseconds(easeS5.getMicroseconds());
+}`;
+    }
+
+    function openArduinoModal() {
+      document.getElementById('arduino-code-block').textContent = generateCalibratedArduinoCode();
+      document.getElementById('arduino-modal').classList.remove('hidden');
+    }
+
+    function closeArduinoModal() {
+      document.getElementById('arduino-modal').classList.add('hidden');
+    }
+
+    function copyArduinoCode() {
+      const code = document.getElementById('arduino-code-block').textContent;
+      const tempArea = document.createElement('textarea');
+      tempArea.value = code;
+      document.body.appendChild(tempArea);
+      tempArea.select();
+      document.execCommand('copy');
+      document.body.removeChild(tempArea);
+
+      const fb = document.getElementById('copy-feedback');
+      fb.style.opacity = '1';
+      setTimeout(() => { fb.style.opacity = '0'; }, 2500);
+    }
+
+    /********************************************************************
+     * 8. INITIALIZATION ON WINDOW LOAD
+     ********************************************************************/
+    window.onload = function () {
+      buildServoCardsUI();
+      init3D();
+      update3DRobotFromServos();
+    };
+  </script>
+</body>
+</html>
